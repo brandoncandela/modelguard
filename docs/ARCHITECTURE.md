@@ -102,7 +102,7 @@ All settings come from environment variables with the `MODELGUARD_` prefix, opti
 
 | Check | Where it ran |
 |---|---|
-| 75 backend tests on SQLite | Development machine (Python 3.9.6) |
+| 77 backend tests on SQLite | Development machine (Python 3.9.6) |
 | Same suite on PostgreSQL 16.2 | Development machine, using the `pgserver` package to run a local PostgreSQL |
 | Frontend typecheck and production build | Development machine (Node 26) |
 | Every page, in the browser | Development machine, against the seeded database |
