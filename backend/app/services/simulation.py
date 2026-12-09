@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 import app.models as m
+from app.core.enums import BreachStatus
 from app.core.errors import WorkflowError
 from app.services import audit, monitoring
 from app.simulation.pipeline import simulate_period
@@ -89,11 +90,35 @@ def reset_simulation(db: Session, user) -> Dict[str, object]:
     if not periods:
         raise WorkflowError("There are no simulated periods to remove")
     run_ids = list(db.execute(select(m.MonitoringRun.id).where(m.MonitoringRun.period.in_(periods))).scalars())
+    reopened = _restore_superseded(db, run_ids)
     for model in (m.Breach, m.MetricResult, m.FeatureDrift):
         db.execute(delete(model).where(model.run_id.in_(run_ids)))
     db.execute(delete(m.MonitoringRun).where(m.MonitoringRun.id.in_(run_ids)))
     for model in (m.ScoredRecord, m.Alert, m.Transaction, m.Application, m.MediaArticle, m.SimulationPeriod):
         db.execute(delete(model).where(model.period.in_(periods)))
     audit.record(db, user.username, user.role, "SIMULATION_RESET", "dataset", ",".join(periods)[:48],
-                 f"Removed {len(periods)} simulated period(s); audit history retained", {"periods": periods})
-    return {"removed_periods": periods}
+                 f"Removed {len(periods)} simulated period(s) and reopened {reopened} earlier breach(es); "
+                 "audit history retained", {"periods": periods, "breaches_reopened": reopened})
+    return {"removed_periods": periods, "breaches_reopened": reopened}
+
+
+def _restore_superseded(db: Session, run_ids) -> int:
+    """Undo what the simulated runs did to earlier breaches: each one gets back the status and notes it had
+    before a simulated month closed it. A breach whose own run was re-run in the meantime stays resolved,
+    as it would have been without the simulation."""
+    reopened = 0
+    rows = db.execute(select(m.Breach, m.MonitoringRun.is_latest)
+                      .join(m.MonitoringRun, m.Breach.run_id == m.MonitoringRun.id)
+                      .where(m.Breach.superseded_by_run_id.in_(run_ids), m.Breach.run_id.not_in(run_ids))).all()
+    for b, run_is_latest in rows:
+        if run_is_latest:
+            b.status = b.status_before_supersede or BreachStatus.OPEN.value
+            b.notes = b.notes_before_supersede or ""
+            reopened += 1
+        else:
+            b.notes = "Superseded by a re-run of monitoring"
+        b.superseded_by_run_id = None
+        b.status_before_supersede = None
+        b.notes_before_supersede = None
+    db.flush()
+    return reopened

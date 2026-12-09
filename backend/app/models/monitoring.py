@@ -93,3 +93,7 @@ class Breach(Base):
     acknowledged_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     acknowledged_at: Mapped[Optional[datetime]] = mapped_column(nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")
+    # Set when a later period's monitoring closes this breach, so removing a simulated period can undo it
+    superseded_by_run_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    status_before_supersede: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    notes_before_supersede: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

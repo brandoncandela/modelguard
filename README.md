@@ -196,7 +196,7 @@ cd backend
 .venv/bin/python -m pytest -q
 ```
 
-75 tests cover inventory CRUD and permissions, metric, PSI and drift calculations against hand-computed values, threshold breaches and severity, the drift simulation, validation and finding workflows, AI assessment and evaluation, the evaluator catching every planted defect, disparity testing, regulatory mapping and control tests, PDF generation and content, audit chain tamper detection, and one end-to-end workflow from drift to committee report.
+77 tests cover inventory CRUD and permissions, metric, PSI and drift calculations against hand-computed values, threshold breaches and severity, the drift simulation and removing it again, validation and finding workflows, AI assessment and evaluation, the evaluator catching every planted defect, disparity testing, regulatory mapping and control tests, PDF generation and content, audit chain tamper detection, and one end-to-end workflow from drift to committee report.
 
 To run the same suite against PostgreSQL, point `MODELGUARD_TEST_DATABASE_URL` at an empty database:
 

@@ -313,7 +313,9 @@ def run_monitoring(db: Session, model: InventoryModel, period: str, triggered_by
             db.execute(update(Breach).where(Breach.model_id == model.id, Breach.metric == metric,
                                             Breach.period < period,
                                             Breach.status != BreachStatus.RESOLVED.value)
-                       .values(status=BreachStatus.RESOLVED.value, notes=note))
+                       .values(status=BreachStatus.RESOLVED.value, notes=note, superseded_by_run_id=run.id,
+                               status_before_supersede=Breach.status, notes_before_supersede=Breach.notes)
+                       .execution_options(synchronize_session="fetch"))
         if status in ("Warning", "Breach"):
             consecutive = 1
             if status == "Breach":
