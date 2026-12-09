@@ -119,3 +119,52 @@ def test_drift_simulation_generates_breaches(client, auth):
     assert r.json()["removed_periods"] == ["2026-11"]
     s = client.get("/api/v1/monitoring/summary", headers=auth("admin")).json()
     assert next(x for x in s["models"] if x["model_id"] == "MDL-TM-001")["latest_period"] == "2026-10"
+
+
+def _open_items(client, auth) -> dict:
+    items = client.get("/api/v1/monitoring/breaches", params={"status": ["Open", "Acknowledged"], "page_size": 500},
+                       headers=auth("admin")).json()["items"]
+    return {b["breach_id"]: (b["status"], b["notes"]) for b in items}
+
+
+def test_removing_a_simulated_period_restores_earlier_breaches(client, auth):
+    """A simulated month closes the earlier month's open breaches. Removing it must reopen each one exactly as it
+    was, including an acknowledged breach and its notes."""
+    before = _open_items(client, auth)
+    assert any(status == "Acknowledged" for status, _ in before.values())
+    overview = client.get("/api/v1/dashboard/executive", headers=auth("admin")).json()["kpis"]
+
+    assert client.post("/api/v1/monitoring/simulate", json={"scenario": "severe"},
+                       headers=auth("admin")).status_code == 200
+    during = _open_items(client, auth)
+    closed = [b for b in before if b not in during]
+    assert closed, "the simulated month should supersede the earlier open breaches"
+
+    r = client.delete("/api/v1/monitoring/simulate", headers=auth("admin")).json()
+    assert r["breaches_reopened"] == len(closed)
+    assert _open_items(client, auth) == before
+    after = client.get("/api/v1/dashboard/executive", headers=auth("admin")).json()["kpis"]
+    assert after["open_breaches_by_severity"] == overview["open_breaches_by_severity"]
+    assert after["models_breaching_thresholds"] == overview["models_breaching_thresholds"]
+
+
+def test_rerun_during_simulation_keeps_the_old_run_closed(client, auth):
+    """If a real period is re-run while a simulated month exists, the old run's breaches stay resolved after the
+    simulated month is removed, and only the re-run's breaches are open."""
+    old = {b: v for b, v in _open_items(client, auth).items() if "-SAD-007-" in b and b.startswith("BR-202610")}
+    assert old
+    assert client.post("/api/v1/monitoring/simulate", json={"scenario": "severe"},
+                       headers=auth("admin")).status_code == 200
+    assert client.post("/api/v1/monitoring/runs", json={"model_id": "MDL-SAD-007", "period": "2026-10"},
+                       headers=auth("admin")).status_code == 200
+    client.delete("/api/v1/monitoring/simulate", headers=auth("admin"))
+
+    now = _open_items(client, auth)
+    assert not set(old) & set(now)
+    sad = client.get("/api/v1/monitoring/breaches", params={"model_id": "MDL-SAD-007", "period": "2026-10"},
+                     headers=auth("admin")).json()["items"]
+    stale = [b for b in sad if b["breach_id"] in old]
+    assert stale and all(b["status"] == "Resolved" and b["notes"] == "Superseded by a re-run of monitoring"
+                         for b in stale)
+    assert {b["breach_id"] for b in sad if b["status"] == "Open"} == {b for b in now if "-SAD-007-" in b
+                                                                      and b.startswith("BR-202610")}
